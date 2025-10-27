@@ -1,0 +1,1724 @@
+---
+title: "prelim_data_analysis_mysis"
+output: html_document
+date: "2025-07-01"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+library(ggplot2)
+library(interactions)
+library(car)
+library(lmtest)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(rmarkdown)
+library(GGally)
+library(gvlma)
+library(rstatix)
+library(tidyverse)
+library(dplyr)    # a set of packages for data manipulation and management
+library(caret)    # package for classification and regression, Machine Learning
+library(lattice) 
+library(lmtest)   # lmtest contains a bunch of linear model tests, as well as the likelihood ratio test that we will use here
+
+```
+
+```{r}
+ipak <- function(pkg){
+new.pkg <- pkg[!(pkg %in% installed.packages()[, "Package"])]
+if (length(new.pkg)) 
+    install.packages(new.pkg, dependencies = TRUE)
+sapply(pkg, require, character.only = TRUE)
+}
+
+# usage
+packages <- c("ggplot2", "ggpubr", "rstatix", "dplyr", "ggthemes", "ggformula", "ggpmisc", "GGally", "arm")
+ipak(packages)
+```
+
+
+```{r}
+## read data into r
+mysisdata <- read.csv("C:/Users/dancr/Downloads/prelim_mysis_analysis/density_data_mysis_2011.csv")
+view(mysisdata)
+```
+
+```{r}
+##Data wrangling code below:
+
+if ("Collection.Date" %in% colnames(mysisdata)) {
+  colnames(mysisdata)[colnames(mysisdata) == "Collection.Date"] <- "collection_date"
+} else {
+  message("OldName1 not found in dataset.")
+}
+
+if ("Density" %in% colnames(mysisdata)) {
+  colnames(mysisdata)[colnames(mysisdata) == "Density"] <- "density"
+} else {
+  message("OldName2 not found in dataset.")
+}
+
+if ("Process.Date" %in% colnames(mysisdata)) {
+  colnames(mysisdata)[colnames(mysisdata) == "Process.Date"] <- "process_date"
+} else {
+  message("OldName1 not found in dataset.")
+}
+
+
+if ("Station" %in% colnames(mysisdata)) {
+  colnames(mysisdata)[colnames(mysisdata) == "Station"] <- "station"
+} else {
+  message("OldName1 not found in dataset.")
+}
+
+if ("Year..collection." %in% colnames(mysisdata)) {
+  colnames(mysisdata)[colnames(mysisdata) == "Year..collection."] <- "collection_year"
+} else {
+  message("OldName1 not found in dataset.")
+}
+
+if ("Tow.Depth..m." %in% colnames(mysisdata)) {
+  colnames(mysisdata)[colnames(mysisdata) == "Tow.Depth..m."] <- "tow_depth"
+} else {
+  
+  message("OldName1 not found in dataset.")
+}
+
+if ("Collection.Time" %in% colnames(mysisdata)) {
+  colnames(mysisdata)[colnames(mysisdata) == "Collection.Time"] <- "collection_time"
+} else {
+  message("OldName1 not found in dataset.")
+}
+
+
+
+
+library(dplyr)
+library(stringr)
+
+mysisdata <- mysisdata %>%
+  mutate(
+    station = str_replace_all(station, regex("(?i)e\\.?\\s?bay\\s?stn\\s?10"), "6.10 Emerald Bay 10"),
+    station = str_replace_all(station, regex("(?i)e\\.?\\s?bay\\s?stn\\s?3"), "6.3 Emerald Bay 3"),
+    station = str_replace_all(station, regex("(?i)e\\.?\\s?bay\\s?stn\\s?5"), "6.5 Emerald Bay 5"),
+    station = str_replace_all(station, regex("(?i)emerald bay\\s*3"), "6.3 Emerald Bay 3"),
+    station = str_replace_all(station, regex("(?i)emerald bay\\s*4"), "6.4 Emerald Bay 4")
+  )
+mysisdata <- mysisdata %>%
+  mutate(
+    station = case_when(
+      station == "6.1: Emerald Bay, by Fanette Island" ~ "6.4 6.4 Emerald Bay 4",
+      station == "6.4 Emerald Bay 4" ~ "6.4 6.4 Emerald Bay 4",
+      station == "VertDen4" ~ "6.4 6.4 Emerald Bay 4",
+      station == "6.3 Emerald Bay 3" ~ "6.3 6.3 Emerald Bay 3",
+      station == "6.12 Emerald Bay 2" ~ "6.2 Emerald Bay 2",
+      TRUE ~ station  # keep other names unchan6.ged
+    )
+  )
+
+
+mysisdata <- mysisdata %>%
+  mutate(
+    eb_number = str_extract(station, "^6\\.(\\d{1,2})"),
+    station = case_when(
+      eb_number == "6.1" ~ "Emerald Bay 1",
+      eb_number == "6.2" ~ "Emerald Bay 2",
+      eb_number == "6.3" ~ "Emerald Bay 3",
+      eb_number == "6.4" ~ "Emerald Bay 4",
+      eb_number == "6.5" ~ "Emerald Bay 5",
+      eb_number == "6.6" ~ "Emerald Bay 6",
+      eb_number == "6.7" ~ "Emerald Bay 7",
+      eb_number == "6.8" ~ "Emerald Bay 8",
+      eb_number == "6.9" ~ "Emerald Bay 9",
+      eb_number == "6.10" ~ "Emerald Bay 10",
+      eb_number == "6.11" ~ "Emerald Bay 1",
+      TRUE ~ station
+    )
+  ) %>%
+  dplyr::select(-eb_number)  # explicitly call dplyr version
+
+
+```
+
+
+
+```{r}
+
+### enumerating the date clumn into date
+library(dplyr)
+library(lubridate)  # for handling dates easily
+
+# Ensure collection_date is a Date
+mysisdata$collection_date <- as.Date(mysisdata$collection_date, format = "%m/%d/%Y")
+
+# Create a new column for month-year
+mysisdata$month_year <- format(mysisdata$collection_date, "%Y-%m")
+
+```
+
+
+
+
+
+```{r}
+
+### sumerizing the monthly data by station and month-year
+monthly_summary <- mysisdata %>%
+  group_by(station, month_year) %>%
+  summarize(avg_density = mean(density, na.rm = TRUE)) %>%
+  ungroup()
+
+```
+```{r}
+### what if I aggregated avg density for ALL of emerald bay, then compared all emerald bay site average to mltp and ltp over time in both a bar chart and just in general over time?
+
+## lets think about how to do this below
+
+## 1.) aggregate bay sites average density
+```
+
+
+
+
+```{r}
+
+#### average density per station per month
+ggplot(monthly_summary, aes(x = month_year, y = avg_density, fill = station)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(title = "Average Mysis Density per Station by Month",
+       x = "Month-Year", y = "Average Density") +
+  theme_minimal() +
+  scale_x_discrete(breaks = monthly_summary$month_year[seq(1, nrow(monthly_summary), by = 3)]) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+```
+
+
+```{r}
+### identify the bad/misentered dates:
+library(dplyr)
+library(lubridate)
+
+# Try parsing but keep the original string in a temp column
+check_dates <- mysisdata %>%
+  mutate(
+    parsed = parse_date_time(collection_date, orders = c("mdy","Ymd","ymd"))
+  ) %>%
+  filter(is.na(parsed))
+
+# See which unique strings won’t parse
+unique(check_dates$collection_date)
+```
+
+
+
+```{r}
+#drop the bad dates:
+mysisdata2 <- mysisdata %>%
+  # try parsing, then drop failures
+  mutate(collection_date = parse_date_time(collection_date, orders = c("mdy","Ymd","ymd"))) %>%
+  filter(!is.na(collection_date))
+```
+
+```{r}
+### build monthly summary with true dates only: 
+
+monthly_summary2 <- mysisdata2 %>%
+  mutate(
+    # floor to the first of the month
+    month_date = floor_date(as_date(collection_date), unit = "month"),
+    density = as.numeric(density)
+  ) %>%
+  filter(!is.na(density)) %>%
+  group_by(station, month_date) %>%
+  summarise(avg_density = mean(density, na.rm = TRUE), .groups="drop")
+
+```
+
+
+```{r}
+library(ggplot2)
+
+### plot of all sites
+
+ggplot(monthly_summary2, aes(x = month_date, y = avg_density, color = station)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  scale_x_date(
+    date_labels = "%b %Y",
+    date_breaks = "3 months"
+  ) +
+  labs(
+    title = "Monthly Average Mysis Density by Station",
+    x     = "Month",
+    y     = "Average Density",
+    color = "Station"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x    = element_text(angle = 45, hjust = 1),
+    legend.position = "bottom"
+  )
+
+view(monthly_summary)
+```
+
+
+
+
+
+
+
+
+
+```{r}
+#### aggregate 6.4 emerald bay 4 to 6.4,6.4 emerald bay 4
+#### emerald bay near finnet is actually 6.4 6.4 emerald bay
+#### vert den 4 = 6.4, 6.4 emerald bay 4
+
+#### emerald bay 3 to 6.3, 6.3 emerald bay 3
+
+
+
+
+
+library(ggplot2)
+
+ggplot(monthly_summary2, aes(x = month_date, y = avg_density)) +
+  geom_line(color = "steelblue", size = 1) +
+  geom_point(size = 1) +
+  facet_wrap(~ station, ncol = 4, scales = "free_y") +
+  scale_x_date(date_labels = "%Y\n%b", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Avg Mysis Density—One Panel per Station",
+    x     = "Year / Month",
+    y     = "Avg Density"
+  ) +
+  theme_minimal() +
+  theme(
+    strip.text       = element_text(size = 8),
+    axis.text.x      = element_text(angle = 45, hjust = 1, size = 6),
+    panel.spacing    = unit(0.5, "lines")
+  )
+
+```
+
+
+```{r}
+### some key stations LTP, MLTP and emrald bay middle
+
+view(mysisdata)
+top5 <- monthly_summary2 %>%
+  group_by(station) %>%
+  summarize(overall = mean(avg_density)) %>%
+  top_n(5, overall) %>%
+  pull(station)
+
+filtered <- monthly_summary2 %>% filter(station %in% top5)
+
+ggplot(filtered, aes(month_date, avg_density, color = station)) +
+  geom_line() + geom_point() +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(title = "Top 5 Stations by Avg Density", x="Month", y="Avg Density") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle=45, hjust=1))
+
+
+```
+
+```{r}
+### what if I aggregated avg density for ALL of emerald bay, then compared all emerald bay site average to mltp and ltp over time in both a bar chart and just in general over time?
+
+## lets think about how to do this below
+
+## 1.) aggregate bay sites average density
+
+
+
+
+library(dplyr)
+library(lubridate)
+
+# 1. Clean and filter date
+mysisdata_clean <- mysisdata %>%
+  mutate(collection_date = parse_date_time(collection_date, orders = c("mdy", "Ymd", "ymd"))) %>%
+  filter(year(collection_date) != 2031)
+
+# 2. Build monthly summary
+monthly_summary <- mysisdata_clean %>%
+  filter(!is.na(collection_date), !is.na(density)) %>%
+  mutate(
+    density    = as.numeric(density),
+    month_date = as.Date(floor_date(collection_date, "month"))
+  ) %>%
+  group_by(station, month_date) %>%
+  summarise(avg_density = mean(density, na.rm = TRUE), .groups = "drop")
+
+# 3. Emerald Bay summary
+bay_monthly <- mysisdata_clean %>%
+  filter(str_detect(station, regex("emerald bay", ignore_case = TRUE))) %>%
+  mutate(month_date = as.Date(floor_date(collection_date, "month"))) %>%
+  group_by(month_date) %>%
+  summarise(avg_density = mean(as.numeric(density), na.rm = TRUE),
+            station     = "Emerald Bay (all)",
+            .groups     = "drop")
+
+
+# 4. Combine with LTP, MLTP, and South Shore Deep
+combined_df <- bind_rows(
+  bay_monthly,
+  monthly_summary %>%
+    filter(station %in% c("4: MLTP", "2: LTP", "8: South Shore Deep"))
+)
+
+view(combined_df)
+# 4) Re‐combine
+comparison_df <- bind_rows(bay_monthly, mltp_ltp_monthly) %>%
+  arrange(month_date, station)
+Barchart1 <- ggplot(comparison_df, aes(x = month_date, y = avg_density, fill = station)) +
+  geom_col(position = "dodge") +
+  scale_x_date(
+    date_labels = "%b %Y",
+    date_breaks = "6 months"
+  ) +
+  labs(
+    title = "Monthly Avg Density: Emerald Bay (all) vs MLTP vs LTP",
+    x     = "Month",
+    y     = "Avg Density",
+    fill  = "Series"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x     = element_text(angle = 45, hjust = 1),
+    legend.position = "bottom"
+  )
+
+ggsave("Barchart1.pdf", plot = Barchart1, width = 7, height = 5)
+getwd()
+Barchart1
+
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/Barchart1.pdf", plot = Barchart1, width = 7, height = 5)
+
+
+```
+
+
+```{r}
+
+library(dplyr)
+library(lubridate)
+
+# 1. Clean and filter date
+mysisdata_clean <- mysisdata %>%
+  mutate(collection_date = parse_date_time(collection_date, orders = c("mdy", "Ymd", "ymd"))) %>%
+  filter(year(collection_date) != 2031)
+
+# 2. Build monthly summary
+monthly_summary <- mysisdata_clean %>%
+  filter(!is.na(collection_date), !is.na(density)) %>%
+  mutate(
+    density    = as.numeric(density),
+    month_date = as.Date(floor_date(collection_date, "month"))
+  ) %>%
+  group_by(station, month_date) %>%
+  summarise(avg_density = mean(density, na.rm = TRUE), .groups = "drop")
+
+# 3. Emerald Bay summary
+bay_monthly <- mysisdata_clean %>%
+  filter(str_detect(station, regex("emerald bay", ignore_case = TRUE))) %>%
+  mutate(month_date = as.Date(floor_date(collection_date, "month"))) %>%
+  group_by(month_date) %>%
+  summarise(avg_density = mean(as.numeric(density), na.rm = TRUE),
+            station     = "Emerald Bay (all)",
+            .groups     = "drop")
+
+
+# 4. Combine with LTP, MLTP, and South Shore Deep
+combined_df <- bind_rows(
+  bay_monthly,
+  monthly_summary %>%
+    filter(station %in% c("4: MLTP", "2: LTP", "8: South Shore Deep"))
+)
+
+view(combined_df)
+write.csv(
+  combined_df,
+  file = "C:/Users/dancr/Downloads/semi_final_mysis_data/combined_df.csv",
+  row.names = FALSE
+)
+```
+
+
+```{r}
+
+library(showtext)
+library(ggplot2)
+
+
+
+# Add Proxima Nova manually from a path
+theme_minimal(base_family = "Proxima Nova")
+
+library(ggplot2)
+library(showtext)
+
+# Step 1: Add the font — update path to where your font file is located
+font_add("proxima", "C:/path/to/ProximaNova-Regular.ttf")  # Replace this path
+
+# Step 2: Enable showtext
+showtext_auto()
+
+# Step 3: Now use the font
+theme_set(theme_minimal(base_family = "proxima"))
+
+library(ggplot2)
+library(showtext)
+combined_df <- combined_df %>%
+  mutate(
+    station = case_when(
+      station == "Emerald Bay (all)" ~ "Emerald Bay",
+      station == "8: South Shore Deep" ~ "South Shore Deep",
+      TRUE ~ station
+    )
+  )
+
+
+
+# Plot
+lineplotallsites3 <- ggplot(combined_df, aes(x = month_date, y = avg_density, color = station, group = station)) +
+  geom_line(size = 0.9) +
+  geom_point(size = 2) +
+  scale_x_date(
+    date_labels = "%Y",
+    date_breaks = "2 years"
+  ) +
+  labs(
+    title = "Monthly Avg Density Over Time\nEmerald Bay vs MLTP vs LTP vs South Shore Deep",
+    x     = "Year",
+    y     = "Average Density",
+    color = "Site"
+  ) +
+  theme_minimal(base_family = "proxima") +
+  theme(
+    plot.title      = element_text(size = 20, face = "plain", family = "proxima"),  # Explicit font set here
+    axis.title      = element_text(size = 20),
+    axis.text       = element_text(size = 12, color = "black"),
+    axis.text.x     = element_text(angle = 45, hjust = 1, color = "black"),
+    legend.title    = element_text(size = 12),
+    legend.text     = element_text(size = 12),
+    legend.position = "bottom"
+  )
+
+lineplotallsites3
+
+
+ggsave(
+  filename = "lineplotallsites3.pdf",
+  plot = lineplotallsites3,
+  path = "C:/Users/dancr/Downloads/semi_final_mysis_data",
+  width = 10,
+  height = 6,
+  units = "in"
+)
+
+
+
+## draft summary stats next
+view(combined_df)
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+library(ggplot2)
+
+
+combined_df <- combined_df %>%
+  mutate(
+    station = case_when(
+      station == "Emerald Bay (all)" ~ "Emerald Bay",
+      station == "8: South Shore Deep" ~ "South Shore Deep",
+      TRUE ~ station
+    )
+  )
+
+lineplotallsites1<-ggplot(combined_df, aes(x = month_date, y = avg_density, color = station, group = station)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2) +
+  scale_x_date(
+    date_labels = "%b %Y",
+    date_breaks = "6 months"
+  ) +
+  labs(
+    title = "Monthly Avg Density Over Time\nEmerald Bay (all) vs MLTP vs LTP",
+    x     = "Month",
+    y     = "Average Density",
+    color = "Series"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x     = element_text(angle = 45, hjust = 1),
+    legend.position = "bottom"
+  )
+lineplotallsites1
+
+plot = lineplotallsites1
+
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/lineplotallsites1.pdf", 
+       plot = lineplotallsites1, 
+       width = 7, height = 5)
+
+
+```
+
+
+```{r}
+###summary statistics for past 5 years for emerald bay
+library(dplyr)
+library(lubridate)
+
+five_year_cutoff <- Sys.Date() - years(5)
+
+# Filter Emerald Bay
+bay_last5 <- bay_monthly %>%
+  filter(month_date >= five_year_cutoff)
+
+# Filter LTP and MLTP
+mltp_ltp_last5 <- monthly_summary %>%
+  filter(
+    str_detect(station, regex("^4: MLTP$|^2: LTP$", ignore_case = TRUE)),
+    month_date >= five_year_cutoff
+  )
+
+
+
+
+
+########## make summary ststas
+```
+
+
+```{r}
+```
+
+
+
+
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+
+# Filter for LTP only
+ltp_monthly <- monthly_summary %>%
+  filter(str_detect(station, regex("LTP", ignore_case = TRUE)))
+
+# Plot
+ltp_plot <- ggplot(ltp_monthly, aes(x = month_date, y = avg_density)) +
+  geom_line(color = "black", size = 1) +
+  geom_point(color = "gray30", size = 2) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Avg Mysis Density at LTP",
+    x     = "Month",
+    y     = "Average Density"
+  ) +
+  theme_minimal(base_family = "serif") +  # professional serif font
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title  = element_text(size = 12),
+    plot.title  = element_text(size = 14, face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+# Display plot
+ltp_plot
+
+
+
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/ltp_avg_density_plot.pdf", 
+       plot = ltp_plot, 
+       width = 7, height = 5)
+
+```
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+
+# Confirm `bay_monthly` exists and is clean
+# (You already built this earlier filtering for "emerald bay" and aggregating)
+
+# Plot
+eb_plot <- ggplot(bay_monthly, aes(x = month_date, y = avg_density)) +
+  geom_line(color = "black", size = 1) +
+  geom_point(color = "gray30", size = 2) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Avg Mysis Density in Emerald Bay",
+    x     = "Month",
+    y     = "Average Density"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title  = element_text(size = 12),
+    plot.title  = element_text(size = 14, face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+# Display plot
+eb_plot
+
+
+
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/emerald_bay_avg_density_plot.pdf", 
+       plot = eb_plot, 
+       width = 7, height = 5)
+
+```
+
+
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+
+# Filter for MLTP
+mltp_monthly <- monthly_summary %>%
+  filter(str_detect(station, regex("MLTP", ignore_case = TRUE)))
+
+# Create MLTP plot
+mltp_plot <- ggplot(mltp_monthly, aes(x = month_date, y = avg_density)) +
+  geom_line(color = "black", size = 1) +
+  geom_point(color = "gray30", size = 2) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Avg Mysis Density at MLTP",
+    x     = "Month",
+    y     = "Average Density"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title  = element_text(size = 12),
+    plot.title  = element_text(size = 14, face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+mltp_plot
+# Save MLTP plot
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/mltp_avg_density_plot.pdf",
+       plot = mltp_plot,
+       width = 7, height = 5)
+
+```
+
+
+
+```{r}
+# Filter for South Shore Deep
+ssd_monthly <- monthly_summary %>%
+  filter(str_detect(station, regex("South.*Deep", ignore_case = TRUE)))
+
+# Create South Shore Deep plot
+ssd_plot <- ggplot(ssd_monthly, aes(x = month_date, y = avg_density)) +
+  geom_line(color = "black", size = 1) +
+  geom_point(color = "gray30", size = 2) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Avg Mysis Density at South Shore Deep",
+    x     = "Month",
+    y     = "Average Density"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title  = element_text(size = 12),
+    plot.title  = element_text(size = 14, face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+ssd_plot
+# Save South Shore Deep plot
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/southshoredeep_avg_density_plot.pdf",
+       plot = ssd_plot,
+       width = 7, height = 5)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+# Combine all 4 stations
+facet_df_all <- bind_rows(
+  bay_monthly,  # Emerald Bay (all)
+  monthly_summary %>% 
+    filter(str_detect(station, regex("MLTP|LTP|South.*Deep", ignore_case = TRUE)))
+)
+
+facet_plot_all <- ggplot(facet_df_all, aes(x = month_date, y = avg_density)) +
+  geom_line(color = "black", size = 1) +
+  geom_point(color = "gray30", size = 2) +
+  facet_wrap(~ station, ncol = 2, scales = "free_y") +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Avg Mysis Density: Emerald Bay, MLTP, LTP, South Shore Deep",
+    x     = "Month",
+    y     = "Average Density"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    strip.text       = element_text(size = 12, face = "bold"),
+    axis.text.x      = element_text(angle = 45, hjust = 1, size = 9),
+    axis.text.y      = element_text(size = 9),
+    axis.title       = element_text(size = 11),
+    plot.title       = element_text(size = 14, face = "bold"),
+    panel.spacing    = unit(1, "lines")
+  )
+
+# Show plot
+facet_plot_all
+
+
+
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/facet_mysis_4stations.pdf",
+       plot = facet_plot_all,
+       width = 10, height = 6)
+
+```
+
+
+
+
+
+
+
+
+```{r}
+
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+
+# Combine data for the 4 stations
+combined_df <- bind_rows(
+  bay_monthly %>% mutate(station = "Emerald Bay (all)"),
+  monthly_summary %>%
+    filter(str_detect(station, regex("MLTP|LTP|South.*Deep", ignore_case = TRUE)))
+)
+
+# Plot
+combined_plot <- ggplot(combined_df, aes(x = month_date, y = avg_density, color = station)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  scale_color_manual(
+    values = c(
+      "Emerald Bay (all)" = "#1b9e77",  # greenish
+      "MLTP" = "#d95f02",               # orange
+      "LTP" = "#7570b3",                # purple
+      # Adjust South Shore Deep name here if needed to exact station name:
+      "South Shore Deep" = "#e7298a"    # pinkish
+    )
+  ) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Average Mysis Density: Multiple Stations",
+    x = "Month",
+    y = "Average Density",
+    color = "Station"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title = element_text(size = 12),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
+
+# Show plot
+combined_plot
+
+
+
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/combined_mysis_density_plot.pdf",
+       plot = combined_plot,
+       width = 9, height = 5)
+
+
+
+
+```
+```{r}
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+
+# Combine data, making sure station names are consistent
+combined_df <- bind_rows(
+  bay_monthly %>% mutate(station = "Emerald Bay (all)"),
+  monthly_summary %>%
+    filter(station %in% c("MLTP", "LTP", "South Shore Deep"))
+)
+
+# Plot with different colors for each station
+combined_plot <- ggplot(combined_df, aes(x = month_date, y = avg_density, color = station)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  scale_color_manual(
+    values = c(
+      "Emerald Bay (all)" = "#1b9e77",   # green
+      "MLTP" = "#d95f02",                # orange
+      "LTP" = "#7570b3",                 # purple
+      "South Shore Deep" = "#e7298a"     # pink
+    )
+  ) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Average Mysis Density: MLTP, LTP, SSD, Emerald Bay",
+    x = "Month",
+    y = "Average Density",
+    color = "Station"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title = element_text(size = 12),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
+
+combined_plot
+
+# Save plot as PDF
+ggsave("C:/Users/dancr/Downloads/semi_final_mysis_data/combined_mysis_density_plot.pdf",
+       plot = combined_plot,
+       width = 9, height = 5)
+
+```
+
+```{r}
+combined_df <- bind_rows(
+  bay_monthly %>% mutate(station = "Emerald Bay (all)"),
+  monthly_summary %>%
+    filter(station %in% c("4: MLTP", "2: LTP", " South Shore Deep"))
+)
+
+combined_plot <- ggplot(combined_df, aes(x = month_date, y = avg_density, color = station)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  scale_color_manual(
+    values = c(
+      "Emerald Bay (all)" = "#1b9e77", 
+      "4: MLTP" = "#d95f02", 
+      "2: LTP" = "#7570b3", 
+      "1: South Shore Deep" = "#e7298a"
+    )
+  ) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Average Mysis Density: MLTP, LTP, South Shore Deep, Emerald Bay",
+    x = "Month",
+    y = "Average Density",
+    color = "Station"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title = element_text(size = 12),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
+
+combined_plot
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+combined_df <- bind_rows(
+  bay_monthly %>% mutate(station = "Emerald Bay (all)"),
+  monthly_summary %>%
+    filter(station %in% c("4: MLTP", "2: LTP", "1: South Shore Deep"))
+)
+
+combined_plot <- ggplot(combined_df, aes(x = month_date, y = avg_density, color = station)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  scale_color_manual(
+    values = c(
+      "Emerald Bay (all)" = "#1b9e77", 
+      "4: MLTP" = "#d95f02", 
+      "2: LTP" = "#7570b3", 
+      "1: South Shore Deep" = "#e7298a"
+    )
+  ) +
+  scale_x_date(date_labels = "%b %Y", date_breaks = "6 months") +
+  labs(
+    title = "Monthly Average Mysis Density: MLTP, LTP, South Shore Deep, Emerald Bay",
+    x = "Month",
+    y = "Average Density",
+    color = "Station"
+  ) +
+  theme_minimal(base_family = "serif") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 10),
+    axis.text.y = element_text(size = 10),
+    axis.title = element_text(size = 12),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
+
+combined_plot
+
+```
+
+```{r}
+library(ggplot2)
+library(RColorBrewer)
+
+# Assuming "South Shore Deep" is already included in your comparison_df$station
+# If not, make sure to add its data before plotting.
+
+lineplotallsites1 <- ggplot(comparison_df, aes(x = month_date, y = avg_density, color = station, group = station)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2) +
+  scale_x_date(
+    date_labels = "%b %Y",
+    date_breaks = "6 months"
+  ) +
+  scale_color_brewer(
+    palette = "Set1",  # professional, distinct qualitative colors
+    name = "Site"
+  ) +
+  labs(
+    title = "Monthly Average Density Over Time",
+    subtitle = "Emerald Bay (all) vs MLTP vs LTP vs South Shore Deep",
+    x = "Month",
+    y = "Average Density"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x     = element_text(angle = 45, hjust = 1),
+    legend.position = "bottom",
+    legend.title    = element_text(face = "bold"),
+    plot.title      = element_text(face = "bold", size = 14),
+    plot.subtitle   = element_text(size = 12, margin = margin(b = 10))
+  )
+
+plot <- lineplotallsites1
+plot
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+### read in env data: Monthly Avg maxima/minima(two different lines) Over Time\nEmerald Bay vs MLTP vs LTP vs South Shore Dee
+## same with Disolved o2, and rest...
+
+## so i would have to aggregate per month --> workflow--> 
+
+##
+
+env_data <- read.csv("C:/Users/dancr/Downloads/prelim_mysis_analysis/env_data.csv")
+
+view(env_data)
+```
+
+
+
+```{r}
+library(tidyverse)
+library(lubridate)
+
+# --- Prepare data ---
+env_data <- env_data %>%
+  mutate(
+    Sample_Date = as.Date(Sample_Date),
+    YearMonth = floor_date(Sample_Date, "month")
+  )
+
+# --- Identify MLTP site ---
+env_data <- env_data %>%
+  mutate(Site = case_when(
+    str_detect(Event_ID.x, regex("EB", ignore_case = TRUE)) ~ "Emerald Bay",
+    str_detect(Event_ID.x, regex("MLTP", ignore_case = TRUE)) ~ "MLTP",
+    str_detect(Event_ID.x, regex("LTP", ignore_case = TRUE)) ~ "LTP",
+    str_detect(Event_ID.x, regex("SS|South", ignore_case = TRUE)) ~ "South Shore Deep",
+    TRUE ~ "Other"
+  ))
+
+# --- Filter for MLTP only ---
+mltp_data <- env_data %>%
+  filter(Site == "MLTP")
+
+# --- Compute monthly means for MLTP ---
+monthly_chla_mltp <- mltp_data %>%
+  group_by(YearMonth) %>%
+  summarise(
+    Chla_max_mean = mean(Chla_max, na.rm = TRUE),
+    Chla_min_mean = mean(Chla_min, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# --- Create a full monthly timeline (fill missing months) ---
+full_months <- tibble(
+  YearMonth = seq(
+    from = floor_date(min(env_data$Sample_Date, na.rm = TRUE), "month"),
+    to   = ceiling_date(max(env_data$Sample_Date, na.rm = TRUE), "month"),
+    by = "month"
+  )
+)
+
+monthly_chla_mltp_full <- full_months %>%
+  left_join(monthly_chla_mltp, by = "YearMonth") %>%
+  pivot_longer(
+    cols = c(Chla_max_mean, Chla_min_mean),
+    names_to = "Variable",
+    values_to = "Value"
+  )
+
+# --- Plot with continuous monthly axis ---
+ggplot(monthly_chla_mltp_full, aes(x = YearMonth, y = Value, color = Variable)) +
+  geom_line(size = 1, na.rm = FALSE) +     # leave NAs as gaps
+  geom_point(size = 2, na.rm = TRUE) +
+  scale_color_manual(
+    values = c("Chla_max_mean" = "#E41A1C", "Chla_min_mean" = "#377EB8"),
+    labels = c("Chla Max", "Chla Min")
+  ) +
+  scale_x_date(
+    date_breaks = "6 months",
+    date_labels = "%b %Y",
+    expand = c(0, 0)
+  ) +
+  labs(
+    title = "Monthly Average Chlorophyll-a (Min & Max) Over Time — MLTP",
+    subtitle = "Continuous monthly timeline; gaps represent missing data",
+    x = "Month-Year",
+    y = "Chlorophyll-a (µg/L)",
+    color = ""
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+```
+
+```{r}
+library(tidyverse)
+library(lubridate)
+
+# Ensure date is proper and extract month
+env_data <- env_data %>%
+  mutate(
+    Sample_Date = as.Date(Sample_Date),
+    YearMonth = floor_date(Sample_Date, "month")
+  )
+
+# --- Site classification (if not already done) ---
+env_data <- env_data %>%
+  mutate(Site = case_when(
+    str_detect(Event_ID.x, regex("EB", ignore_case = TRUE)) ~ "Emerald Bay",
+    str_detect(Event_ID.x, regex("MLTP", ignore_case = TRUE)) ~ "MLTP",
+    str_detect(Event_ID.x, regex("LTP", ignore_case = TRUE)) ~ "LTP",
+    str_detect(Event_ID.x, regex("SS|South", ignore_case = TRUE)) ~ "South Shore Deep",
+    TRUE ~ "Other"
+  ))
+
+# --- Filter to MLTP only ---
+mltp_data <- env_data %>% 
+  filter(Site == "MLTP")
+
+# --- Compute monthly averages for MLTP ---
+monthly_chla_mltp <- mltp_data %>%
+  group_by(YearMonth) %>%
+  summarise(
+    Chla_max_mean = mean(Chla_max, na.rm = TRUE),
+    Chla_min_mean = mean(Chla_min, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols = c(Chla_max_mean, Chla_min_mean),
+    names_to = "Variable",
+    values_to = "Value"
+  )
+
+# --- Plot (with gaps where months have no data) ---
+ggplot(monthly_chla_mltp, aes(x = YearMonth, y = Value, color = Variable)) +
+  geom_line(size = 1, na.rm = FALSE) +   # don't remove NAs -> gaps remain
+  geom_point(size = 2, na.rm = TRUE) +
+  scale_color_manual(
+    values = c("Chla_max_mean" = "#E41A1C", "Chla_min_mean" = "#377EB8"),
+    labels = c("Chla Max", "Chla Min")
+  ) +
+  labs(
+    title = "Monthly Average Chlorophyll-a (Min & Max) Over Time — MLTP",
+    subtitle = "Gaps indicate missing months",
+    x = "Month",
+    y = "Chlorophyll-a (µg/L)",
+    color = ""
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+
+library(tidyverse)
+library(lubridate)
+
+# --- Prepare data ---
+env_data <- env_data %>%
+  mutate(
+    Sample_Date = as.Date(Sample_Date),
+    YearMonth = floor_date(Sample_Date, "month")
+  )
+
+# --- Identify MLTP site ---
+env_data <- env_data %>%
+  mutate(Site = case_when(
+    str_detect(Event_ID.x, regex("EB", ignore_case = TRUE)) ~ "Emerald Bay",
+    str_detect(Event_ID.x, regex("MLTP", ignore_case = TRUE)) ~ "MLTP",
+    str_detect(Event_ID.x, regex("LTP", ignore_case = TRUE)) ~ "LTP",
+    str_detect(Event_ID.x, regex("SS|South", ignore_case = TRUE)) ~ "South Shore Deep",
+    TRUE ~ "Other"
+  ))
+
+# --- Filter for MLTP only ---
+mltp_data <- env_data %>% 
+  filter(Site == "MLTP")
+
+# --- Compute monthly averages ---
+monthly_chla_mltp <- mltp_data %>%
+  group_by(YearMonth) %>%
+  summarise(
+    Chla_max_mean = mean(Chla_max, na.rm = TRUE),
+    Chla_min_mean = mean(Chla_min, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# --- Create full monthly timeline ---
+full_months <- tibble(
+  YearMonth = seq(
+    from = floor_date(min(env_data$Sample_Date, na.rm = TRUE), "month"),
+    to   = ceiling_date(max(env_data$Sample_Date, na.rm = TRUE), "month"),
+    by = "month"
+  )
+)
+
+monthly_chla_mltp_full <- full_months %>%
+  left_join(monthly_chla_mltp, by = "YearMonth") %>%
+  pivot_longer(
+    cols = c(Chla_max_mean, Chla_min_mean),
+    names_to = "Variable",
+    values_to = "Value"
+  )
+
+# --- Define breaks for months (ticks) and years (labels) ---
+year_breaks <- seq(
+  from = floor_date(min(full_months$YearMonth), "year"),
+  to   = ceiling_date(max(full_months$YearMonth), "year"),
+  by   = "year"
+)
+
+month_breaks <- seq(
+  from = min(full_months$YearMonth),
+  to   = max(full_months$YearMonth),
+  by   = "month"
+)
+
+# --- Plot ---
+ggplot(monthly_chla_mltp_full, aes(x = YearMonth, y = Value, color = Variable)) +
+  geom_line(size = 1, na.rm = FALSE) +   # keep NAs as gaps
+  geom_point(size = 2, na.rm = TRUE) +
+  scale_color_manual(
+    values = c("Chla_max_mean" = "#E41A1C", "Chla_min_mean" = "#377EB8"),
+    labels = c("Chla Max", "Chla Min")
+  ) +
+  scale_x_date(
+    breaks = year_breaks,           # year labels
+    minor_breaks = month_breaks,    # month tick marks
+    date_labels = "%Y",
+    expand = c(0, 0)
+  ) +
+  labs(
+    title = "Monthly Average Chlorophyll-a (Min & Max) — MLTP",
+    subtitle = "Year labels with monthly tick marks; gaps show missing data",
+    x = "Year",
+    y = "Chlorophyll-a (µg/L)",
+    color = ""
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 0, hjust = 0.5),
+    panel.grid.minor.x = element_line(color = "grey80", linewidth = 0.3),
+    panel.grid.major.x = element_line(color = "grey60", linewidth = 0.6)
+  )
+
+
+
+
+
+
+```
+
+
+
+```{r}
+library(tidyverse)
+library(lubridate)
+
+# --- Prepare data ---
+env_data <- env_data %>%
+  mutate(
+    Sample_Date = as.Date(Sample_Date),
+    YearMonth = floor_date(Sample_Date, "month")
+  )
+
+# --- Identify sites ---
+env_data <- env_data %>%
+  mutate(Site = case_when(
+    str_detect(Event_ID.x, regex("EB", ignore_case = TRUE)) ~ "Emerald Bay",
+    str_detect(Event_ID.x, regex("MLTP", ignore_case = TRUE)) ~ "MLTP",
+    str_detect(Event_ID.x, regex("LTP", ignore_case = TRUE)) ~ "LTP",
+    str_detect(Event_ID.x, regex("SS|South", ignore_case = TRUE)) ~ "South Shore Deep",
+    TRUE ~ "Other"
+  ))
+
+# --- Filter to the three main sites ---
+temp_data <- env_data %>% 
+  filter(Site %in% c("MLTP", "LTP", "Emerald Bay"))
+
+# --- Compute monthly averages for Temp ---
+monthly_temp <- temp_data %>%
+  group_by(Site, YearMonth) %>%
+  summarise(
+    Temp_max_mean = mean(Temp_max, na.rm = TRUE),
+    Temp_min_mean = mean(Temp_min, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols = c(Temp_max_mean, Temp_min_mean),
+    names_to = "Variable",
+    values_to = "Value"
+  )
+
+# --- Create full monthly timeline ---
+full_months <- tibble(
+  YearMonth = seq(
+    from = floor_date(min(env_data$Sample_Date, na.rm = TRUE), "month"),
+    to   = ceiling_date(max(env_data$Sample_Date, na.rm = TRUE), "month"),
+    by = "month"
+  )
+)
+
+# --- Merge with full timeline to keep missing months as gaps ---
+monthly_temp_full <- expand_grid(
+  Site = c("MLTP", "LTP", "Emerald Bay"),
+  YearMonth = full_months$YearMonth
+) %>%
+  left_join(monthly_temp, by = c("Site", "YearMonth"))
+
+# --- Define x-axis breaks ---
+year_breaks <- seq(
+  from = floor_date(min(full_months$YearMonth), "year"),
+  to   = ceiling_date(max(full_months$YearMonth), "year"),
+  by   = "year"
+)
+month_breaks <- seq(
+  from = min(full_months$YearMonth),
+  to   = max(full_months$YearMonth),
+  by   = "month"
+)
+
+# --- Plot ---
+ggplot(monthly_temp_full, aes(x = YearMonth, y = Value, color = Variable)) +
+  geom_line(size = 1, na.rm = FALSE) +    # gaps remain for missing data
+  geom_point(size = 1.5, na.rm = TRUE) +
+  scale_color_manual(
+    values = c("Temp_max_mean" = "#E41A1C", "Temp_min_mean" = "#377EB8"),
+    labels = c("Temp Max", "Temp Min")
+  ) +
+  facet_wrap(~ Site, ncol = 1, scales = "free_y") +  # one panel per site
+  scale_x_date(
+    breaks = year_breaks,           # label only years
+    minor_breaks = month_breaks,    # monthly dashes
+    date_labels = "%Y",
+    expand = c(0, 0)
+  ) +
+  labs(
+    title = "Monthly Average Temperature (Min & Max) Over Time",
+    subtitle = "MLTP, LTP, and Emerald Bay; gaps indicate missing months",
+    x = "Year",
+    y = "Temperature (°C)",
+    color = ""
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 0, hjust = 0.5),
+    panel.grid.minor.x = element_line(color = "grey80", linewidth = 0.3),
+    panel.grid.major.x = element_line(color = "grey60", linewidth = 0.6)
+  )
+
+
+```
+
+```{r}
+library(tidyverse)
+library(lubridate)
+
+# Prepare data
+env_data <- env_data %>%
+  mutate(Sample_Date = as.Date(Sample_Date))
+
+mltp_data <- env_data %>%
+  filter(str_detect(Event_ID.x, regex("MLTP", ignore_case = TRUE)))
+
+# Compute monthly averages
+monthly_mltp <- mltp_data %>%
+  group_by(Sample_Date) %>%
+  summarise(
+    Temp_max = mean(Temp_max, na.rm = TRUE),
+    Temp_min = mean(Temp_min, na.rm = TRUE),
+    Chla_max = mean(Chla_max, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Plot
+ggplot(monthly_mltp, aes(x = Sample_Date)) +
+  geom_line(aes(y = Temp_max, color = "Temp Max")) +
+  geom_line(aes(y = Temp_min, color = "Temp Min")) +
+  geom_line(aes(y = Chla_max, color = "Chla Max")) +
+  scale_color_manual(values = c("Temp Max"="#E41A1C", "Temp Min"="#377EB8", "Chla Max"="#4DAF4A")) +
+  labs(
+    title = "MLTP: Max Chlorophyll-a + Min/Max Temperature",
+    x = "Date",
+    y = "Value",
+    color = ""
+  ) +
+  theme_bw()
+
+
+
+
+```
+
+```{r}
+
+combined_df <- bind_rows(
+  bay_monthly %>% mutate(station = "Emerald Bay (all)"),
+  monthly_summary %>%
+    filter(station %in% c("4: MLTP", "2: LTP", "1: South Shore Deep"))
+)
+
+view(env_data)
+view(combined_df)
+## first linear model of chyl and mysis monthly density
+
+## first thing is combine the two data sets based on date? 
+## based on month--> if we merge them based on the month-> then the site will line up automatically? actually wait, we need to merge them based on month and site... so we can start by making new data frame--> taking information from ltp and month, temp_max_min, all other parameters, combine this into new data set
+#do this for eb and for mltp
+
+
+# rename all MLTP+#, LTP_#, and EB_# to, 
+
+
+
+
+## do the same for chyll --> the problem is, is that the scale for chyla max and the scale for mysis density are diff--> nonlinear on the same graph--> nore is temp
+
+## the way to compare the two is using a linear model.. two differing functions and predictors. density as a function of temp
+## density as function of chlymax or min...
+
+### then do multivariate, cross val ect...
+```
+
+
+
+```{r}
+
+env_data <- read.csv("C:/Users/dancr/Downloads/prelim_mysis_analysis/env_data.csv")
+
+# rename all MLTP+#, LTP_#, and EB_# to,"4: MLTP",   " 2: LTP" , Emerald Bay (all)
+env_data$Event_ID.x <- gsub("^MLTP_.*", "4: MLTP", env_data$Event_ID.x)
+env_data$Event_ID.x <- gsub("^LTP_.*", "2: LTP", env_data$Event_ID.x)
+env_data$Event_ID.x <- gsub("^EB_.*", "Emerald Bay (all)
+", env_data$Event_ID.x)
+
+names(env_data)[names(env_data) == "Event_ID.x"] <- "station"
+view(env_data)
+view(env_data)
+names(env_data)[names(env_data) == "Sample_Date"] <- "month_date"
+
+
+combined_df$station <- trimws(as.character(combined_df$station))
+env_data$station <- trimws(as.character(env_data$station))
+
+
+combined_df$station <- gsub("\u00A0", " ", combined_df$station)
+env_data$station <- gsub("\u00A0", " ", env_data$station)
+
+
+
+```
+
+
+
+
+
+
+```{r}
+library(dplyr)
+library(lubridate)
+
+# Ensure month_date columns are Date type
+env_data$month_date <- as.Date(env_data$month_date)
+combined_df$month_date <- as.Date(combined_df$month_date)
+
+# Add year and month columns
+env_data <- env_data %>%
+  mutate(year = year(month_date),
+         month = month(month_date))
+
+combined_df <- combined_df %>%
+  mutate(year = year(month_date),
+         month = month(month_date))
+
+# Merge based on station + year + month
+mysis_env3<- env_data %>%
+  inner_join(combined_df, by = c("station", "year", "month"))
+view(mysis_env3)
+
+
+# Set the working directory
+setwd("C:/Users/dancr/Downloads/prelim_mysis_analysis")
+
+# Save the data frame as a CSV
+write.csv(mysis_env3, "mysis_env3.csv", row.names = FALSE)
+
+```
+
+```{r}
+
+
+## now we have our final data set, we can plot what we want per month... 
+```
+
+
+
+```{r}
+
+### mltp linear model and plots
+# lets do just mltp
+mysis_env3 <-read.csv("C:/Users/dancr/Downloads/prelim_mysis_analysis/mysis_env3.csv")
+
+
+view(mysis_env3)
+library(dplyr)
+
+view(mysis_env3)
+mltp_data <- mysis_env3 %>%
+  filter(station == "4: MLTP")  # or however MLTP is labeled
+view(mltp_data)
+
+
+
+library(ggplot2)
+
+ggplot(mltp_data, aes(x = Chla_max, y = avg_density)) +
+  geom_point(size = 3, color = "blue") +
+  geom_smooth(method = "lm", se = TRUE, color = "red") +
+  labs(x = "Average Chlorophyll Max ",
+       y = "Average Mysis Density",
+       title = "MLTP: Mysis Density vs Chlorophyll") +
+  theme_minimal()
+
+
+mltp_lm <- lm(avg_density ~ Chla_max, data = mltp_data)
+summary(mltp_lm)
+
+
+
+## between 2011- 2023, 14% o the variation in chlorphyll max is explained by PAR_max
+
+## higher light availability (PAR) seems to slightly increase Chla_max at MLTP.
+```
+```{r}
+library(ggplot2)
+
+ggplot(mltp_data_clean, aes(x = PAR_max, y = Chla_max)) +
+  geom_point(color = "darkblue", size = 3) +
+  geom_smooth(method = "lm", se = TRUE, color = "red") +
+  labs(x = "Maximum PAR (µmol m⁻² s⁻¹)",
+       y = "Maximum Chlorophyll (Chla_max, mg/m³)",
+       title = "MLTP: Chla_max vs PAR_max") +
+  theme_minimal()
+
+```
+```{r}
+## mltp density vs chl_max
+
+mltp_lm <- lm(avg_density ~ Chla_max, data = mltp_data)
+summary(mltp_lm)
+# 10% of the variance in mysis desnity can be attributed to chla_max... It would be interesting to see zoop infuence on r^2 value
+
+##  There is a positive relationship between maximum chlorophyll-a and Mysis density. Roughly, for each 1 unit increase in Chla_max, Mysis density increases by ~38, although the relationship is only marginally significant and explains a small fraction of the variation.
+
+##  wonder what the explanation of min temp would be-> because this is there thermal limit, the thermocline represents there maximum thermal tolerance, so observing the relationshi between temp min and mysis density would reveal what in realtion to there...life history and behavior
+
+```
+
+```{r}
+
+###MLTP chla_max vs PAR MAx
+# Remove NA/NaN/Inf in either predictor or response
+mltp_data_clean <- mltp_data %>%
+  filter(!is.na(PAR_max) & !is.infinite(PAR_max) & !is.na(Chla_max) & !is.infinite(Chla_max))
+
+# Fit the model
+mltp_lm5 <- lm(Chla_max ~ PAR_max, data = mltp_data_clean)
+summary(mltp_lm5)
+
+view(mltp_data)
+## 14 % of the variance found in chyl between 2011-23 can be attributed to PAR,,  wtf, so combined the total variance that can be described by DO and PAR is 11+14--> 26% of the variance in chyl can be attributed to those two variables, what about temp?
+```
+
+
+```{r}
+### mltp DO vs Mysis density 2011-2023
+mltp_lm6 <- lm(avg_density ~ DO_max, data = mltp_data)
+summary
+
+
+
+mltp_lm7 <- lm(Chla_max ~ DO_max, data = mltp_data)
+summary(mltp_lm7)
+
+## 11% of the variance in chl can be described by DO
+
+```
+
+```{r}
+## I need to make a glm--> to see which variables are cofounding, need to correct for heteroschedasticity. ect...
+
+```
+
